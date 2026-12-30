@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0B4F6C" />
+  <meta name="description" content="Application Web Progressive de gestion des chèques scannés par OCR, contrôle de conformité (plafond et marge de sécurité), attribution UBCI/UIB et alertes de rejet." />
+  <title>ChequeGuard — Gestion &amp; OCR de Chèques Scannés</title>
+
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/png" href="./icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <!-- En-tête principal -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <img src="./icons/icon-192.png" alt="Logo ChequeGuard" class="brand-icon" />
+        <div>
+          <h1 class="brand-title">ChequeGuard</h1>
+          <div class="brand-sub">Contrôle OCR &amp; Dépôt UBCI / UIB</div>
+        </div>
+      </div>
+
+      <nav class="nav-tabs" aria-label="Navigation principale">
+        <button type="button" class="nav-tab active" data-view="scanner" id="tab-scanner">
+          Scanner &amp; Contrôle
+        </button>
+        <button type="button" class="nav-tab" data-view="history" id="tab-history">
+          Historique &amp; JSON
+        </button>
+        <button type="button" class="nav-tab" data-view="alerts" id="tab-alerts">
+          Alertes <span class="tab-badge" id="alert-badge" hidden>0</span>
+        </button>
+        <button type="button" class="nav-tab" data-view="database" id="tab-database">
+          Banques &amp; Agences
+        </button>
+      </nav>
+
+      <div class="topbar-actions">
+        <span class="status-pill" id="connection-status">
+          <span class="status-dot"></span> SQLite actif
+        </span>
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-install-pwa" hidden>
+          Installer PWA
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- VUE 1 : SCANNER & CONTRÔLE -->
+    <section class="view active" id="view-scanner">
+      <div class="page-header">
+        <div>
+          <h2>Scanner &amp; validation d'un chèque</h2>
+          <p>Capturez ou importez un chèque, lancez l'OCR et vérifiez le plafond, la marge de sécurité (2 à 3 jours) et la banque de dépôt.</p>
+        </div>
+        <div class="filter-group">
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-enable-notif">
+            Activer les notifications
+          </button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-reset-form">
+            Réinitialiser
+          </button>
+        </div>
+      </div>
+
+      <div class="scanner-grid">
+        <!-- Colonne gauche : Scan / Upload / OCR -->
+        <div class="panel">
+          <div class="panel-header">
+            <h3 class="panel-title">1. Capture &amp; lecture OCR</h3>
+            <span class="pill pill-bank mono" id="ocr-confidence">En attente</span>
+          </div>
+          <div class="panel-body">
+            <!-- Actions rapides : Smartphone (caméra QR) & PC (import image) -->
+            <div class="capture-actions">
+              <button type="button" class="btn btn-primary" id="btn-start-qr">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="3" y="3" width="7" height="7"></rect>
+                  <rect x="14" y="3" width="7" height="7"></rect>
+                  <rect x="3" y="14" width="7" height="7"></rect>
+                  <path d="M14 14h3v3h-3zM19 14h2v2h-2zM14 19h2v2h-2zM18 18h3v3h-3z"></path>
+                </svg>
+                Scanner QR Code (caméra)
+              </button>
+              <button type="button" class="btn btn-secondary" id="btn-upload-image">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
+                  <circle cx="12" cy="13" r="4"></circle>
+                </svg>
+                Photo / Fichier
+              </button>
+            </div>
+
+            <div class="dropzone" id="dropzone" role="button" tabindex="0" aria-label="Importer une image de chèque">
+              <input type="file" id="file-input" accept="image/*" hidden />
+              <strong>Ou glissez-déposez l'image du chèque ici</strong>
+              <span>Détection automatique QR Code en priorité, puis lecture OCR (PNG, JPG, WebP)</span>
+            </div>
+
+            <div class="preview-box" id="preview-box">
+              <div class="preview-empty" id="preview-empty">
+                Appuyez sur <strong>Scanner QR Code (caméra)</strong> sur votre téléphone, importez une image ou choisissez un spécimen ci-dessous.
+              </div>
+              <video id="qr-video" autoplay muted playsinline hidden></video>
+              <div class="qr-hud" id="qr-hud" hidden>
+                <div class="qr-reticle">
+                  <span class="qr-corner tl"></span>
+                  <span class="qr-corner tr"></span>
+                  <span class="qr-corner bl"></span>
+                  <span class="qr-corner br"></span>
+                </div>
+                <div class="qr-hud-bar">
+                  <span class="scan-status" id="qr-status">Placez le QR code dans le cadre</span>
+                  <button type="button" class="btn btn-danger btn-sm" id="btn-stop-qr">Arrêter</button>
+                </div>
+              </div>
+              <img id="preview-img" alt="Aperçu du chèque scanné" hidden />
+              <canvas id="preview-canvas" hidden></canvas>
+              <div class="scan-overlay" id="scan-overlay">
+                <div class="scan-line"></div>
+                <div class="scan-status" id="scan-status">Analyse OCR en cours…</div>
+              </div>
+            </div>
+
+            <!-- Spécimens réalistes pour tester tous les cas métier -->
+            <div class="samples-bar">
+              <div class="samples-label">Tester avec un spécimen de chèque</div>
+              <div class="samples-list">
+                <button type="button" class="sample-chip" data-sample="valid_biat">
+                  <strong>BIAT → Dépôt UBCI (Valide)</strong>
+                  <small>3 250,500 DT / max 5 000,000 · J+14</small>
+                </button>
+                <button type="button" class="sample-chip" data-sample="valid_uib">
+                  <strong>UIB → Dépôt UIB (Valide)</strong>
+                  <small>1 800,000 DT / max 2 500,000 · J+5</small>
+                </button>
+                <button type="button" class="sample-chip danger-chip" data-sample="reject_amount">
+                  <strong>Montant dépassé (Rejet)</strong>
+                  <small>2 850,000 DT &gt; max 2 000,000 · Alerte</small>
+                </button>
+                <button type="button" class="sample-chip danger-chip" data-sample="reject_date">
+                  <strong>Marge date insuffisante (Rejet)</strong>
+                  <small>Échéance J+1 &lt; marge 3 j · Alerte</small>
+                </button>
+              </div>
+            </div>
+
+            <div class="ocr-raw-box">
+              <div class="samples-label" style="display:flex;justify-content:space-between;align-items:center;">
+                <span>Texte brut extrait (OCR)</span>
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-reparse-ocr">Analyser le texte</button>
+              </div>
+              <textarea id="ocr-raw-text" placeholder="Le texte reconnu par OCR apparaîtra ici. Vous pouvez aussi coller un relevé OCR brut et cliquer sur « Analyser le texte »."></textarea>
+            </div>
+          </div>
+        </div>
+
+        <!-- Colonne droite : Validation métier & Dictionnaire JSON -->
+        <div class="panel">
+          <div class="panel-header">
+            <h3 class="panel-title">2. Contrôle de conformité &amp; JSON</h3>
+            <span class="pill pill-ok" id="live-verdict-pill">Prêt</span>
+          </div>
+          <div class="panel-body">
+            <form id="cheque-form" novalidate>
+              <div class="form-grid">
+                <div class="field">
+                  <label for="input-banque">Banque émettrice (table <code>banques</code>)</label>
+                  <select id="input-banque" required></select>
+                </div>
+
+                <div class="field">
+                  <label for="input-agence">Agence (FK <code>code_banque</code>)</label>
+                  <select id="input-agence" required></select>
+                </div>
+
+                <div class="field">
+                  <label for="input-montant-max">Montant max / plafond (DT)</label>
+                  <input type="number" id="input-montant-max" step="0.001" min="0" placeholder="5000.000" class="mono" required />
+                </div>
+
+                <div class="field">
+                  <label for="input-montant-saisi">Montant saisi (DT)</label>
+                  <input type="number" id="input-montant-saisi" step="0.001" min="0" placeholder="3250.500" class="mono" required />
+                </div>
+
+                <div class="field">
+                  <label for="input-date-echeance">Date d'échéance / fin de validité</label>
+                  <input type="date" id="input-date-echeance" class="mono" required />
+                </div>
+
+                <div class="field">
+                  <label for="input-marge">Marge de sécurité requise</label>
+                  <select id="input-marge">
+                    <option value="3" selected>3 jours avant échéance (recommandé)</option>
+                    <option value="2">2 jours avant échéance</option>
+                  </select>
+                </div>
+
+                <div class="field full">
+                  <label>Banque de dépôt attribuée</label>
+                  <div class="segmented" role="group" aria-label="Banque de dépôt">
+                    <button type="button" class="seg-btn active" data-depot="UBCI" id="depot-ubci">UBCI</button>
+                    <button type="button" class="seg-btn" data-depot="UIB" id="depot-uib">UIB</button>
+                  </div>
+                  <span class="field-hint" id="depot-hint">Attribution automatique selon la banque émettrice (modifiable manuellement).</span>
+                </div>
+              </div>
+
+              <!-- Résultat des règles en temps réel -->
+              <div class="checks-list" id="checks-list">
+                <div class="check-row" id="check-amount">
+                  <span>Vérification : <code>montant_saisi &lt;= montant_max</code></span>
+                  <span class="check-tag">—</span>
+                </div>
+                <div class="check-row" id="check-date">
+                  <span>Marge de sécurité avant fin de validité</span>
+                  <span class="check-tag">—</span>
+                </div>
+              </div>
+
+              <div style="margin-top: 16px;">
+                <button type="submit" class="btn btn-primary btn-lg" id="btn-submit-cheque">
+                  Valider et enregistrer le chèque
+                </button>
+              </div>
+            </form>
+
+            <!-- Dictionnaire JSON exact -->
+            <div class="json-block">
+              <div class="json-header">
+                <span>Dictionnaire JSON généré (format exact)</span>
+                <div class="json-header-actions">
+                  <button type="button" id="btn-copy-json">Copier</button>
+                  <button type="button" id="btn-download-json">Télécharger .json</button>
+                </div>
+              </div>
+              <pre class="json-pre" id="live-json-output">{}</pre>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VUE 2 : HISTORIQUE & EXPORT JSON -->
+    <section class="view" id="view-history">
+      <div class="page-header">
+        <div>
+          <h2>Historique des chèques &amp; stockage JSON</h2>
+          <p>Consultez tous les chèques traités, filtrez par statut ou banque de dépôt et exportez le lot au format JSON.</p>
+        </div>
+        <div class="filter-group">
+          <button type="button" class="btn btn-primary btn-sm" id="btn-export-all">
+            Exporter tout (.json)
+          </button>
+        </div>
+      </div>
+
+      <div class="stats-row">
+        <div class="stat-card">
+          <div class="stat-label">Total traités</div>
+          <div class="stat-value" id="stat-total">0</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Approuvés</div>
+          <div class="stat-value ok" id="stat-approved">0</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Rejetés (alertes)</div>
+          <div class="stat-value err" id="stat-rejected">0</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Volume approuvé (DT)</div>
+          <div class="stat-value mono" id="stat-volume" style="font-size:20px;">0.000</div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <div class="filter-group">
+            <select id="filter-statut" aria-label="Filtrer par statut" style="height:34px;padding:0 10px;border-radius:6px;border:1px solid var(--border-strong);">
+              <option value="">Tous les statuts</option>
+              <option value="APPROUVÉ">Approuvés</option>
+              <option value="REJETÉ">Rejetés</option>
+            </select>
+            <select id="filter-depot" aria-label="Filtrer par banque de dépôt" style="height:34px;padding:0 10px;border-radius:6px;border:1px solid var(--border-strong);">
+              <option value="">Toutes banques de dépôt</option>
+              <option value="UBCI">UBCI</option>
+              <option value="UIB">UIB</option>
+            </select>
+          </div>
+          <span class="brand-sub" id="history-count">0 résultat</span>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Banque / Agence</th>
+                <th>Montant saisi / Max</th>
+                <th>Échéance</th>
+                <th>Dépôt</th>
+                <th>Statut</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="history-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- VUE 3 : CENTRE D'ALERTES -->
+    <section class="view" id="view-alerts">
+      <div class="page-header">
+        <div>
+          <h2>Alertes de rejet envoyées</h2>
+          <p>Journal complet des rejets automatiques lorsque le montant dépasse le maximum ou que la marge d'échéance n'est pas respectée.</p>
+        </div>
+      </div>
+
+      <div class="alerts-list" id="alerts-list"></div>
+    </section>
+
+    <!-- VUE 4 : BASE RELATIONNELLE BANQUES & AGENCES -->
+    <section class="view" id="view-database">
+      <div class="page-header">
+        <div>
+          <h2>Base de données : tables <code>banques</code> &amp; <code>agences</code></h2>
+          <p>Schéma SQLite relationnel avec intégrité référentielle active (<code>PRAGMA foreign_keys = ON</code>).</p>
+        </div>
+      </div>
+
+      <div class="db-grid">
+        <!-- Table banques -->
+        <div class="panel">
+          <div class="panel-header">
+            <h3 class="panel-title">Table <code>banques</code></h3>
+            <span class="pill pill-key">PK: code_banque</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Code (PK)</th>
+                  <th>Sigle</th>
+                  <th>Nom de la banque</th>
+                  <th>Agences</th>
+                </tr>
+              </thead>
+              <tbody id="banques-tbody"></tbody>
+            </table>
+          </div>
+          <form class="inline-form" id="form-add-banque">
+            <input type="text" id="new-banque-code" placeholder="Code (ex: 16)" maxlength="2" pattern="\d{2}" required />
+            <input type="text" id="new-banque-sigle" placeholder="Sigle (ex: BTE)" required />
+            <input type="text" id="new-banque-nom" class="full" placeholder="Nom complet de la banque" required />
+            <button type="submit" class="btn btn-primary btn-sm full">+ Ajouter une banque</button>
+          </form>
+        </div>
+
+        <!-- Table agences -->
+        <div class="panel">
+          <div class="panel-header">
+            <h3 class="panel-title">Table <code>agences</code></h3>
+            <span class="pill pill-key">FK: code_banque → banques</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Banque (FK)</th>
+                  <th>Code</th>
+                  <th>Nom de l'agence</th>
+                  <th>Ville</th>
+                </tr>
+              </thead>
+              <tbody id="agences-tbody"></tbody>
+            </table>
+          </div>
+          <form class="inline-form" id="form-add-agence">
+            <select id="new-agence-banque" required></select>
+            <input type="text" id="new-agence-code" placeholder="Code (ex: 055)" maxlength="3" pattern="\d{3}" required />
+            <input type="text" id="new-agence-nom" placeholder="Nom de l'agence" required />
+            <input type="text" id="new-agence-ville" placeholder="Ville (ex: Tunis)" required />
+            <button type="submit" class="btn btn-primary btn-sm full">+ Ajouter une agence</button>
+          </form>
+        </div>
+      </div>
+
+      <div class="panel schema-details">
+        <div class="panel-header">
+          <h3 class="panel-title">Schéma SQLite (<code>database/schema.sql</code>)</h3>
+          <span class="pill pill-ok">PRAGMA foreign_keys = ON</span>
+        </div>
+        <pre class="json-pre" id="sql-schema-view">Chargement du schéma SQL…</pre>
+      </div>
+    </section>
+  </main>
+
+  <!-- Modale résultat / alerte critique -->
+  <div class="modal-backdrop" id="result-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal">
+      <div class="modal-head" id="modal-head">
+        <h3 id="modal-title">Résultat</h3>
+        <button type="button" class="modal-close" id="modal-close" aria-label="Fermer">&times;</button>
+      </div>
+      <div class="modal-body" id="modal-body"></div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-secondary" id="modal-copy-btn">Copier JSON</button>
+        <button type="button" class="btn btn-primary" id="modal-ok-btn">Fermer</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toasts -->
+  <div class="toast-container" id="toast-container" aria-live="polite"></div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

@@ -1,0 +1,13 @@
+{
+  "name": "chequeguard-pwa",
+  "version": "1.0.0",
+  "description": "PWA de gestion, validation OCR et suivi des chèques scannés (UBCI / UIB) avec base relationnelle SQLite.",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "init-db": "node server.js --init-only"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}
